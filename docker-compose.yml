@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  docker-manager-backend:
+    build: ./server
+    container_name: docker-manager-backend
+    ports:
+      - "3002:3002"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./server/data:/app/data
+    labels:
+      # Self-protection labels - prevents the manager from managing itself
+      - "docker-manager.self=true"
+      - "docker-manager.protected=true"
+    restart: always
+    environment:
+      - NODE_ENV=production
+      - PORT=3002
+    healthcheck:
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3002/api/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - docker-manager-network
+
+  docker-manager-frontend:
+    build: ./client
+    container_name: docker-manager-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - docker-manager-backend
+    labels:
+      # Self-protection labels
+      - "docker-manager.self=true"
+      - "docker-manager.protected=true"
+    restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - docker-manager-network
+
+networks:
+  docker-manager-network:
+    driver: bridge
