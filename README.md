@@ -2,7 +2,7 @@
 
 A modern, secure web interface for managing Docker containers, images, and compose files. Built with React, Node.js, and Dockerode.
 
-![Dashboard Preview](client/public/vite.svg) (*Add a real screenshot here*)
+
 
 ## Features
 
