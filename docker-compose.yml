@@ -5,20 +5,34 @@ services:
     build: ./server
     container_name: docker-manager-backend
     ports:
-      - "3002:3002"
+      - "3003:3002"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./server/data:/app/data
     labels:
-      # Self-protection labels - prevents the manager from managing itself
       - "docker-manager.self=true"
       - "docker-manager.protected=true"
     restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
     environment:
       - NODE_ENV=production
+      - NODE_OPTIONS=--max-old-space-size=200
       - PORT=3002
+      # Set a strong secret for production. If not set, one will be auto-generated.
+      # - JWT_SECRET=your-strong-secret-here
+      # Restrict CORS to your frontend URL in production:
+      # - CORS_ORIGIN=https://your-domain.com
     healthcheck:
-      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3002/api/health" ]
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3002/api/health" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -30,16 +44,25 @@ services:
     build: ./client
     container_name: docker-manager-frontend
     ports:
-      - "80:80"
+      - "5900:80"
     depends_on:
       - docker-manager-backend
     labels:
-      # Self-protection labels
       - "docker-manager.self=true"
       - "docker-manager.protected=true"
     restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
     healthcheck:
-      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80" ]
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:80" ]
       interval: 30s
       timeout: 10s
       retries: 3

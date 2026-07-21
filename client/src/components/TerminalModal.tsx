@@ -20,7 +20,7 @@ export default function TerminalModal({ container, isOpen, onClose }: TerminalMo
 
         // Initialize Socket with Auth
         const token = localStorage.getItem('docker_manager_token');
-        const newSocket = io('http://localhost:3002', {
+        const newSocket = io('/', {
             auth: {
                 token: token
             }

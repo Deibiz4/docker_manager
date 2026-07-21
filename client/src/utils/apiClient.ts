@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost:3002'; // In production this might be relative or configurable
+const API_BASE_URL = ''; // Relative path for Nginx proxy
 
 export async function authenticatedFetch(url: string, options: RequestInit = {}): Promise<Response> {
     const token = localStorage.getItem('docker_manager_token');

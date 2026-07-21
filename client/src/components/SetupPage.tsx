@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Shield, User, Lock, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 
-const API_BASE_URL = 'http://localhost:3002';
+const API_BASE_URL = '';
 
 export const SetupPage: React.FC<{ onSetupComplete: () => void }> = ({ onSetupComplete }) => {
     const [username, setUsername] = useState('');

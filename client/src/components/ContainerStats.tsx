@@ -1,53 +1,14 @@
 import { Activity, HardDrive } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { authenticatedFetch } from '../utils/apiClient';
+import { useContainerStats } from '../context/StatsContext';
+import { formatBytes } from '../utils/format';
 
 interface ContainerStatsProps {
     containerId: string;
     isRunning: boolean;
 }
 
-interface Stats {
-    cpu: string;
-    memory: {
-        usage: number;
-        limit: number;
-        percent: string;
-    };
-    network: {
-        input: number;
-        output: number;
-    };
-}
-
 export default function ContainerStats({ containerId, isRunning }: ContainerStatsProps) {
-    const [stats, setStats] = useState<Stats | null>(null);
-    const [loading, setLoading] = useState(false);
-
-    useEffect(() => {
-        if (!isRunning) {
-            setStats(null);
-            return;
-        }
-
-        const fetchStats = async () => {
-            setLoading(true);
-            try {
-                const res = await authenticatedFetch(`/api/containers/${containerId}/stats`);
-                const data = await res.json();
-                setStats(data);
-            } catch (error) {
-                console.error('Error fetching stats:', error);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchStats();
-        const interval = setInterval(fetchStats, 3000); // Update every 3 seconds
-
-        return () => clearInterval(interval);
-    }, [containerId, isRunning]);
+    const stats = useContainerStats(containerId);
 
     if (!isRunning) {
         return (
@@ -57,19 +18,9 @@ export default function ContainerStats({ containerId, isRunning }: ContainerStat
         );
     }
 
-    if (loading && !stats) {
+    if (!stats) {
         return <div className="text-xs text-muted-foreground">Loading stats...</div>;
     }
-
-    if (!stats) return null;
-
-    const formatBytes = (bytes: number) => {
-        if (bytes === 0) return '0 B';
-        const k = 1024;
-        const sizes = ['B', 'KB', 'MB', 'GB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
-    };
 
     return (
         <div className="space-y-2 text-xs">

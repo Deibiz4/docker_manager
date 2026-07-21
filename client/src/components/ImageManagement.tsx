@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Download, Trash2, RefreshCw, Search, Package } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { authenticatedFetch } from '../utils/apiClient';
+import { formatBytes, formatDate } from '../utils/format';
 
 interface DockerImage {
     Id: string;
@@ -89,18 +90,6 @@ export default function ImageManagement() {
         } catch (error: any) {
             toast.error(`Failed to delete image: ${error.message}`);
         }
-    };
-
-    const formatBytes = (bytes: number) => {
-        if (bytes === 0) return '0 B';
-        const k = 1024;
-        const sizes = ['B', 'KB', 'MB', 'GB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
-    };
-
-    const formatDate = (timestamp: number) => {
-        return new Date(timestamp * 1000).toLocaleDateString();
     };
 
     const filteredImages = images.filter(img =>

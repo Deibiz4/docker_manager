@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Box, Play, Square, RefreshCw, Trash2, Server, Settings, FileText, Search, Moon, Sun, Terminal, FileCode, Package } from 'lucide-react';
+import { useEffect, useState, useMemo } from 'react';
+import { Box, Play, Square, RefreshCw, Trash2, Server, Settings, FileText, Search, Moon, Sun, Terminal, FileCode, Package, LogOut, Users, HardDrive, Network, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import EditModal from './EditModal';
 import LogsModal from './LogsModal';
@@ -8,6 +8,12 @@ import ComposeModal from './ComposeModal';
 import ContainerStats from './ContainerStats';
 import SystemStats from './SystemStats';
 import ImageManagement from './ImageManagement';
+import VolumeManagement from './VolumeManagement';
+import NetworkManagement from './NetworkManagement';
+import CreateContainerModal from './CreateContainerModal';
+import UserManagement from './UserManagement';
+import { StatsProvider } from '../context/StatsContext';
+import { useAuth } from '../context/AuthContext';
 import { authenticatedFetch } from '../utils/apiClient';
 
 interface Container {
@@ -26,14 +32,18 @@ interface ContainerGroup {
     containers: Container[];
 }
 
+type ViewType = 'containers' | 'images' | 'volumes' | 'networks' | 'users';
+
 export default function ContainerList() {
+    const { username, role, logout } = useAuth();
     const [containers, setContainers] = useState<Container[]>([]);
     const [loading, setLoading] = useState(true);
     const [editingContainer, setEditingContainer] = useState<Container | null>(null);
     const [logsContainer, setLogsContainer] = useState<Container | null>(null);
     const [terminalContainer, setTerminalContainer] = useState<Container | null>(null);
     const [composeProject, setComposeProject] = useState<string | null>(null);
-    const [currentView, setCurrentView] = useState<'containers' | 'images'>('containers');
+    const [showCreateModal, setShowCreateModal] = useState(false);
+    const [currentView, setCurrentView] = useState<ViewType>('containers');
 
     // Theme State
     const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -78,28 +88,36 @@ export default function ContainerList() {
 
     const handleAction = async (id: string, action: string) => {
         try {
-            await fetch(`http://localhost:3002/api/containers/${id}/${action}`, { method: 'POST' });
+            const res = await authenticatedFetch(`/api/containers/${id}/${action}`, { method: 'POST' });
+            if (!res.ok) {
+                const data = await res.json();
+                throw new Error(data.error || `Failed to ${action} container`);
+            }
             toast.success(`Container ${action}ed successfully`);
             fetchContainers();
-        } catch (error) {
+        } catch (error: any) {
             console.error(`Error ${action} container:`, error);
-            toast.error(`Failed to ${action} container`);
+            toast.error(error.message || `Failed to ${action} container`);
         }
     };
 
     const handleSaveEdit = async (id: string, updates: any) => {
         try {
-            await fetch(`http://localhost:3002/api/containers/${id}/update`, {
+            const res = await authenticatedFetch(`/api/containers/${id}/update`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(updates)
             });
+            if (!res.ok) {
+                const data = await res.json();
+                throw new Error(data.error || 'Failed to update container');
+            }
             toast.success('Container updated successfully');
             fetchContainers();
             setEditingContainer(null);
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error updating container:', error);
-            toast.error('Failed to update container');
+            toast.error(error.message || 'Failed to update container');
         }
     };
 
@@ -125,7 +143,7 @@ export default function ContainerList() {
         return matchesSearch && matchesStatus;
     });
 
-    // Grouping Logic (Applied to filtered results)
+    // Grouping Logic
     const groupedContainers: ContainerGroup[] = filteredContainers.reduce((acc: ContainerGroup[], container) => {
         const project = container.Labels['com.docker.compose.project'] || 'Standalone';
         const group = acc.find(g => g.name === project);
@@ -141,121 +159,160 @@ export default function ContainerList() {
         return a.name.localeCompare(b.name);
     });
 
+    const runningContainerIds = useMemo(
+        () => containers.filter(c => c.State === 'running').map(c => c.Id),
+        [containers]
+    );
+
+    const isWritable = role === 'admin' || role === 'operator';
+
+    const tabClass = (view: ViewType) =>
+        `px-4 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${currentView === view
+            ? 'bg-primary text-primary-foreground'
+            : 'bg-secondary hover:bg-secondary/80'
+        }`;
+
     if (loading) return <div className="text-center p-10">Loading containers...</div>;
 
     return (
-        <div className="container mx-auto p-6 space-y-8 min-h-screen">
-            <EditModal
-                container={editingContainer}
-                isOpen={!!editingContainer}
-                onClose={() => setEditingContainer(null)}
-                onSave={handleSaveEdit}
-            />
-            <LogsModal
-                container={logsContainer}
-                isOpen={!!logsContainer}
-                onClose={() => setLogsContainer(null)}
-            />
-            <TerminalModal
-                container={terminalContainer}
-                isOpen={!!terminalContainer}
-                onClose={() => setTerminalContainer(null)}
-            />
-            <ComposeModal
-                projectName={composeProject}
-                isOpen={!!composeProject}
-                onClose={() => setComposeProject(null)}
-            />
+        <StatsProvider runningContainerIds={runningContainerIds}>
+            <div className="container mx-auto p-6 space-y-8 min-h-screen">
+                <EditModal
+                    container={editingContainer}
+                    isOpen={!!editingContainer}
+                    onClose={() => setEditingContainer(null)}
+                    onSave={handleSaveEdit}
+                />
+                <LogsModal
+                    container={logsContainer}
+                    isOpen={!!logsContainer}
+                    onClose={() => setLogsContainer(null)}
+                />
+                <TerminalModal
+                    container={terminalContainer}
+                    isOpen={!!terminalContainer}
+                    onClose={() => setTerminalContainer(null)}
+                />
+                <ComposeModal
+                    projectName={composeProject}
+                    isOpen={!!composeProject}
+                    onClose={() => setComposeProject(null)}
+                />
+                <CreateContainerModal
+                    isOpen={showCreateModal}
+                    onClose={() => setShowCreateModal(false)}
+                    onCreated={() => { setShowCreateModal(false); fetchContainers(); }}
+                />
 
-            <SystemStats containers={containers} />
+                <SystemStats containers={containers} />
 
-            <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-                <div>
-                    <h1 className="text-3xl font-bold flex items-center gap-3">
-                        <Server className="w-8 h-8" /> Docker Manager
-                    </h1>
-                    <div className="flex gap-2 mt-2">
+                {/* Header with user info */}
+                <div className="flex flex-col md:flex-row justify-between items-center gap-4">
+                    <div>
+                        <h1 className="text-3xl font-bold flex items-center gap-3">
+                            <Server className="w-8 h-8" /> Docker Manager
+                        </h1>
+                        <div className="flex flex-wrap gap-2 mt-2">
+                            <button onClick={() => setCurrentView('containers')} className={tabClass('containers')}>
+                                <Box className="w-4 h-4" /> Containers
+                            </button>
+                            <button onClick={() => setCurrentView('images')} className={tabClass('images')}>
+                                <Package className="w-4 h-4" /> Images
+                            </button>
+                            <button onClick={() => setCurrentView('volumes')} className={tabClass('volumes')}>
+                                <HardDrive className="w-4 h-4" /> Volumes
+                            </button>
+                            <button onClick={() => setCurrentView('networks')} className={tabClass('networks')}>
+                                <Network className="w-4 h-4" /> Networks
+                            </button>
+                            {role === 'admin' && (
+                                <button onClick={() => setCurrentView('users')} className={tabClass('users')}>
+                                    <Users className="w-4 h-4" /> Users
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 w-full md:w-auto">
+                        {currentView === 'containers' && (
+                            <>
+                                <div className="relative flex-1 md:w-64">
+                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                    <input
+                                        type="text"
+                                        placeholder="Search containers..."
+                                        className="w-full bg-secondary pl-9 pr-4 py-2 rounded-lg text-sm border border-transparent focus:border-primary focus:outline-none"
+                                        value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                    />
+                                </div>
+
+                                <div className="flex bg-secondary p-1 rounded-lg">
+                                    <button
+                                        className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${statusFilter === 'all' ? 'bg-background shadow text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                                        onClick={() => setStatusFilter('all')}
+                                    >All</button>
+                                    <button
+                                        className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${statusFilter === 'running' ? 'bg-background shadow text-green-500' : 'text-muted-foreground hover:text-green-500'}`}
+                                        onClick={() => setStatusFilter('running')}
+                                    >Running</button>
+                                    <button
+                                        className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${statusFilter === 'exited' ? 'bg-background shadow text-red-500' : 'text-muted-foreground hover:text-red-500'}`}
+                                        onClick={() => setStatusFilter('exited')}
+                                    >Stopped</button>
+                                </div>
+
+                                {isWritable && (
+                                    <button
+                                        onClick={() => setShowCreateModal(true)}
+                                        className="p-2 bg-green-500/10 text-green-600 rounded-lg hover:bg-green-500/20 transition-colors"
+                                        title="Create Container"
+                                    >
+                                        <Plus className="w-5 h-5" />
+                                    </button>
+                                )}
+                            </>
+                        )}
+
                         <button
-                            onClick={() => setCurrentView('containers')}
-                            className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${currentView === 'containers'
-                                ? 'bg-primary text-primary-foreground'
-                                : 'bg-secondary hover:bg-secondary/80'
-                                }`}
+                            onClick={toggleTheme}
+                            className="p-2 bg-secondary rounded-lg hover:bg-secondary/80 transition-colors"
+                            title="Toggle Theme"
                         >
-                            <Box className="w-4 h-4" />
-                            Containers
+                            {theme === 'light' ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
                         </button>
+
                         <button
-                            onClick={() => setCurrentView('images')}
-                            className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${currentView === 'images'
-                                ? 'bg-primary text-primary-foreground'
-                                : 'bg-secondary hover:bg-secondary/80'
-                                }`}
+                            onClick={fetchContainers}
+                            className="p-2 bg-secondary rounded-lg hover:bg-secondary/80 transition-colors hidden md:block"
+                            title="Refresh"
                         >
-                            <Package className="w-4 h-4" />
-                            Images
+                            <RefreshCw className="w-5 h-5" />
                         </button>
+
+                        {/* User menu */}
+                        <div className="flex items-center gap-2 pl-2 border-l">
+                            <span className="text-sm text-muted-foreground hidden md:inline">
+                                {username}
+                                <span className="text-xs ml-1 px-1.5 py-0.5 bg-secondary rounded capitalize">{role}</span>
+                            </span>
+                            <button
+                                onClick={logout}
+                                className="p-2 bg-red-500/10 text-red-600 rounded-lg hover:bg-red-500/20 transition-colors"
+                                title="Sign Out"
+                            >
+                                <LogOut className="w-4 h-4" />
+                            </button>
+                        </div>
                     </div>
                 </div>
 
-                {/* Search & Filter Bar */}
-                <div className="flex items-center gap-3 w-full md:w-auto">
-                    <div className="relative flex-1 md:w-64">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                        <input
-                            type="text"
-                            placeholder="Search containers..."
-                            className="w-full bg-secondary pl-9 pr-4 py-2 rounded-lg text-sm border border-transparent focus:border-primary focus:outline-none"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                        />
-                    </div>
-
-                    <div className="flex bg-secondary p-1 rounded-lg">
-                        <button
-                            className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${statusFilter === 'all' ? 'bg-background shadow text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                            onClick={() => setStatusFilter('all')}
-                        >
-                            All
-                        </button>
-                        <button
-                            className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${statusFilter === 'running' ? 'bg-background shadow text-green-500' : 'text-muted-foreground hover:text-green-500'}`}
-                            onClick={() => setStatusFilter('running')}
-                        >
-                            Running
-                        </button>
-                        <button
-                            className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${statusFilter === 'exited' ? 'bg-background shadow text-red-500' : 'text-muted-foreground hover:text-red-500'}`}
-                            onClick={() => setStatusFilter('exited')}
-                        >
-                            Stopped
-                        </button>
-                    </div>
-
-                    <button
-                        onClick={toggleTheme}
-                        className="p-2 bg-secondary rounded-lg hover:bg-secondary/80 transition-colors"
-                        title="Toggle Theme"
-                    >
-                        {theme === 'light' ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
-                    </button>
-
-                    <button
-                        onClick={fetchContainers}
-                        className="p-2 bg-secondary rounded-lg hover:bg-secondary/80 transition-colors hidden md:block"
-                        title="Refresh List"
-                    >
-                        <RefreshCw className="w-5 h-5" />
-                    </button>
-                </div>
-            </div>
-
-            {/* Conditional View Rendering */}
-            {currentView === 'images' ? (
-                <ImageManagement />
-            ) : (
-                <>
-                    {/* Container Groups */}
+                {/* View Rendering */}
+                {currentView === 'images' && <ImageManagement />}
+                {currentView === 'volumes' && <VolumeManagement />}
+                {currentView === 'networks' && <NetworkManagement />}
+                {currentView === 'users' && role === 'admin' && <UserManagement />}
+                {currentView === 'containers' && (
                     <div className="grid gap-8">
                         {groupedContainers.length === 0 ? (
                             <div className="text-center py-10 text-muted-foreground">
@@ -286,35 +343,26 @@ export default function ContainerList() {
                                             </button>
                                         )}
                                     </h2>
-                                    <div className="flex gap-2">
-                                        <button
-                                            onClick={() => handleGroupAction(group.containers, 'start')}
-                                            className="text-xs bg-green-500/10 text-green-600 px-2 py-1 rounded hover:bg-green-500/20 transition-colors"
-                                        >
-                                            Start All
-                                        </button>
-                                        <button
-                                            onClick={() => handleGroupAction(group.containers, 'stop')}
-                                            className="text-xs bg-yellow-500/10 text-yellow-600 px-2 py-1 rounded hover:bg-yellow-500/20 transition-colors"
-                                        >
-                                            Stop All
-                                        </button>
-                                    </div>
+                                    {isWritable && (
+                                        <div className="flex gap-2">
+                                            <button
+                                                onClick={() => handleGroupAction(group.containers, 'start')}
+                                                className="text-xs bg-green-500/10 text-green-600 px-2 py-1 rounded hover:bg-green-500/20 transition-colors"
+                                            >Start All</button>
+                                            <button
+                                                onClick={() => handleGroupAction(group.containers, 'stop')}
+                                                className="text-xs bg-yellow-500/10 text-yellow-600 px-2 py-1 rounded hover:bg-yellow-500/20 transition-colors"
+                                            >Stop All</button>
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                     {group.containers.map(container => (
                                         <div
                                             key={container.Id}
-                                            className={`bg-card rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow group ${(container.Labels?.['docker-manager.self'] === 'true' ||
-                                                container.Labels?.['docker-manager.protected'] === 'true')
-                                                ? 'border-2'
-                                                : 'border'
-                                                }`}
-                                            style={(container.Labels?.['docker-manager.self'] === 'true' ||
-                                                container.Labels?.['docker-manager.protected'] === 'true')
-                                                ? { borderColor: '#ef4444' }
-                                                : undefined}
+                                            className={`bg-card rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow group ${(container.Labels?.['docker-manager.self'] === 'true' || container.Labels?.['docker-manager.protected'] === 'true') ? 'border-2' : 'border'}`}
+                                            style={(container.Labels?.['docker-manager.self'] === 'true' || container.Labels?.['docker-manager.protected'] === 'true') ? { borderColor: '#ef4444' } : undefined}
                                         >
                                             <div className="p-4">
                                                 <div className="flex justify-between items-start mb-3">
@@ -323,30 +371,19 @@ export default function ContainerList() {
                                                             <h3 className="font-semibold text-lg truncate pr-2" title={container.Names[0].replace('/', '')}>
                                                                 {container.Names[0].replace('/', '')}
                                                             </h3>
-                                                            {(container.Labels?.['docker-manager.self'] === 'true' ||
-                                                                container.Labels?.['docker-manager.protected'] === 'true') && (
-                                                                    <span className="px-2 py-0.5 bg-blue-500/20 text-blue-600 dark:text-blue-400 text-[10px] font-bold rounded uppercase border border-blue-500/30 flex-shrink-0">
-                                                                        SELF
-                                                                    </span>
-                                                                )}
+                                                            {(container.Labels?.['docker-manager.self'] === 'true' || container.Labels?.['docker-manager.protected'] === 'true') && (
+                                                                <span className="px-2 py-0.5 bg-blue-500/20 text-blue-600 dark:text-blue-400 text-[10px] font-bold rounded uppercase border border-blue-500/30 flex-shrink-0">
+                                                                    SELF
+                                                                </span>
+                                                            )}
                                                         </div>
                                                         <div className="flex items-center gap-2 mt-1">
                                                             <div className={`w-2 h-2 rounded-full ${container.State === 'running' ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
                                                             <span className="text-xs text-muted-foreground capitalize">{container.State} ({container.Status})</span>
-                                                            {(container as any).State?.Health?.Status && (
-                                                                <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${(container as any).State.Health.Status === 'healthy' ? 'bg-green-500/20 text-green-600' :
-                                                                    (container as any).State.Health.Status === 'unhealthy' ? 'bg-red-500/20 text-red-600' :
-                                                                        'bg-yellow-500/20 text-yellow-600'
-                                                                    }`}>
-                                                                    {(container as any).State.Health.Status}
-                                                                </span>
-                                                            )}
                                                         </div>
                                                     </div>
-                                                    <div className="flex gap-1">
-                                                        <div className="p-1.5 rounded-lg bg-secondary text-xs font-mono text-muted-foreground">
-                                                            {container.Id.substring(0, 12)}
-                                                        </div>
+                                                    <div className="p-1.5 rounded-lg bg-secondary text-xs font-mono text-muted-foreground">
+                                                        {container.Id.substring(0, 12)}
                                                     </div>
                                                 </div>
 
@@ -359,26 +396,19 @@ export default function ContainerList() {
                                                         {container.Ports.filter(p => p.PublicPort).map((port, i) => {
                                                             const url = `http://localhost:${port.PublicPort}`;
                                                             return (
-                                                                <a
-                                                                    key={i}
-                                                                    href={url}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
+                                                                <a key={i} href={url} target="_blank" rel="noopener noreferrer"
                                                                     className="bg-secondary hover:bg-primary/20 px-1.5 py-0.5 rounded text-xs text-secondary-foreground hover:text-primary transition-colors cursor-pointer"
-                                                                    title={`Open ${url}`}
-                                                                >
+                                                                    title={`Open ${url}`}>
                                                                     {port.PublicPort}:{port.PrivatePort}
                                                                 </a>
                                                             );
                                                         })}
                                                     </div>
 
-                                                    {/* Stats Section */}
                                                     <div className="mt-3 pt-3 border-t">
                                                         <ContainerStats containerId={container.Id} isRunning={container.State === 'running'} />
                                                     </div>
 
-                                                    {/* Volumes Section */}
                                                     {container.Mounts && container.Mounts.length > 0 && (
                                                         <div className="mt-3 pt-3 border-t">
                                                             <p className="text-xs font-semibold mb-2 flex items-center gap-1 opacity-70">
@@ -394,7 +424,7 @@ export default function ContainerList() {
                                                                             <span className="truncate flex-1">{mount.Source}</span>
                                                                         </div>
                                                                         <div className="text-[10px] pl-8 truncate opacity-60">
-                                                                            ↳ {mount.Destination}
+                                                                            &darr; {mount.Destination}
                                                                         </div>
                                                                     </div>
                                                                 ))}
@@ -404,63 +434,42 @@ export default function ContainerList() {
                                                 </div>
 
                                                 <div className="flex gap-2 border-t pt-4">
-                                                    <button
-                                                        onClick={() => handleAction(container.Id, 'start')}
-                                                        disabled={container.State === 'running'}
-                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-green-500/10 text-green-600 hover:bg-green-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                                        title="Start"
-                                                    >
-                                                        <Play className="w-4 h-4" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleAction(container.Id, 'restart')}
-                                                        disabled={container.State !== 'running'}
-                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                                        title="Restart"
-                                                    >
-                                                        <RefreshCw className="w-4 h-4" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleAction(container.Id, 'stop')}
-                                                        disabled={container.State !== 'running'}
-                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-yellow-500/10 text-yellow-600 hover:bg-yellow-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                                        title="Stop"
-                                                    >
-                                                        <Square className="w-4 h-4" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => setLogsContainer(container)}
-                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-purple-500/10 text-purple-600 hover:bg-purple-500/20 transition-colors"
-                                                        title="View Logs"
-                                                    >
+                                                    {isWritable && (
+                                                        <>
+                                                            <button onClick={() => handleAction(container.Id, 'start')} disabled={container.State === 'running'}
+                                                                className="flex-1 flex justify-center items-center py-2 rounded-lg bg-green-500/10 text-green-600 hover:bg-green-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Start">
+                                                                <Play className="w-4 h-4" />
+                                                            </button>
+                                                            <button onClick={() => handleAction(container.Id, 'restart')} disabled={container.State !== 'running'}
+                                                                className="flex-1 flex justify-center items-center py-2 rounded-lg bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Restart">
+                                                                <RefreshCw className="w-4 h-4" />
+                                                            </button>
+                                                            <button onClick={() => handleAction(container.Id, 'stop')} disabled={container.State !== 'running'}
+                                                                className="flex-1 flex justify-center items-center py-2 rounded-lg bg-yellow-500/10 text-yellow-600 hover:bg-yellow-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Stop">
+                                                                <Square className="w-4 h-4" />
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                    <button onClick={() => setLogsContainer(container)}
+                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-purple-500/10 text-purple-600 hover:bg-purple-500/20 transition-colors" title="View Logs">
                                                         <FileText className="w-4 h-4" />
                                                     </button>
-                                                    <button
-                                                        onClick={() => setTerminalContainer(container)}
-                                                        disabled={container.State !== 'running'}
-                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-gray-500/10 text-gray-600 hover:bg-gray-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                                        title="Open Terminal (>_)"
-                                                    >
+                                                    <button onClick={() => setTerminalContainer(container)} disabled={container.State !== 'running'}
+                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-gray-500/10 text-gray-600 hover:bg-gray-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Terminal">
                                                         <Terminal className="w-4 h-4" />
                                                     </button>
-                                                    <button
-                                                        onClick={() => setEditingContainer(container)}
-                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 transition-colors"
-                                                        title="Edit"
-                                                    >
-                                                        <Settings className="w-4 h-4" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => {
-                                                            if (confirm('Are you sure you want to remove this container?')) {
-                                                                handleAction(container.Id, 'remove');
-                                                            }
-                                                        }}
-                                                        className="flex-1 flex justify-center items-center py-2 rounded-lg bg-red-500/10 text-red-600 hover:bg-red-500/20 transition-colors"
-                                                        title="Remove"
-                                                    >
-                                                        <Trash2 className="w-4 h-4" />
-                                                    </button>
+                                                    {isWritable && (
+                                                        <>
+                                                            <button onClick={() => setEditingContainer(container)}
+                                                                className="flex-1 flex justify-center items-center py-2 rounded-lg bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 transition-colors" title="Edit">
+                                                                <Settings className="w-4 h-4" />
+                                                            </button>
+                                                            <button onClick={() => { if (confirm('Are you sure you want to remove this container?')) handleAction(container.Id, 'remove'); }}
+                                                                className="flex-1 flex justify-center items-center py-2 rounded-lg bg-red-500/10 text-red-600 hover:bg-red-500/20 transition-colors" title="Remove">
+                                                                <Trash2 className="w-4 h-4" />
+                                                            </button>
+                                                        </>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
@@ -469,8 +478,8 @@ export default function ContainerList() {
                             </div>
                         ))}
                     </div>
-                </>
-            )}
-        </div>
+                )}
+            </div>
+        </StatsProvider>
     );
 }

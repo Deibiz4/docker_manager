@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls -la \"c:\\\\docker\\\\gestor_docker\\\\gestor_docker\\\\client\\\\src\\\\components\"\" 2>/dev/null | findstr /V \"^d \")"
+    ]
+  }
+}

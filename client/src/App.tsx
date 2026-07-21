@@ -6,7 +6,7 @@ import { Toaster } from 'react-hot-toast';
 import { useAuth } from './context/AuthContext';
 import { Loader2 } from 'lucide-react';
 
-const API_BASE_URL = 'http://localhost:3002';
+const API_BASE_URL = '';
 
 function App() {
   const { isAuthenticated, loading: authLoading } = useAuth();

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Lock, User, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-const API_BASE_URL = 'http://localhost:3002';
+const API_BASE_URL = '';
 
 export const LoginPage: React.FC = () => {
     const [username, setUsername] = useState('');
@@ -31,7 +31,7 @@ export const LoginPage: React.FC = () => {
             }
 
             const data = await response.json();
-            login(data.token, data.username);
+            login(data.token, data.username, data.role);
         } catch (err: any) {
             setError(err.message);
         } finally {
